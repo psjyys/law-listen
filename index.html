@@ -382,5 +382,139 @@ $('speed').onclick=()=>{
 };
 restore();
 </script>
+
+<script>
+(()=>{
+  const player=document.getElementById('audio');
+  const controls=document.querySelector('.controls');
+  const voice=document.getElementById('voice');
+
+  const panel=document.createElement('div');
+  panel.className='card';
+  panel.innerHTML=`
+    <div class="row">
+      <strong>학습 기록</strong>
+      <small>2.0</small>
+    </div>
+    <p>오늘 청취 시간: <b id="todayTime">0분</b></p>
+    <p>누적 청취 시간: <b id="totalTime">0분</b></p>
+    <hr style="border:0;border-top:1px solid var(--line)">
+    <label>종료 타이머</label>
+    <select id="sleepTimer">
+      <option value="0">사용 안 함</option>
+      <option value="10">10분</option>
+      <option value="20">20분</option>
+      <option value="30">30분</option>
+      <option value="60">60분</option>
+    </select>
+    <p id="timerText" class="muted"></p>
+    <p class="muted">마지막 재생 위치 자동 저장</p>
+  `;
+  controls.after(panel);
+
+  let timer=null;
+  let deadline=0;
+
+  document.getElementById('sleepTimer')
+    .onchange=function(){
+      clearTimeout(timer);
+      deadline=0;
+      if(Number(this.value)>0){
+        const ms=Number(this.value)*60000;
+        deadline=Date.now()+ms;
+        timer=setTimeout(()=>{
+          player.pause();
+          deadline=0;
+          this.value='0';
+          document.getElementById('timerText')
+            .textContent='타이머 종료';
+        },ms);
+      }
+    };
+
+  function dayKey(){
+    return new Date().toLocaleDateString('ko-KR');
+  }
+
+  function updateStats(){
+    const total=Number(
+      localStorage.getItem('lawTotalSeconds')||0
+    );
+    const today=Number(
+      localStorage.getItem('lawSeconds_'+dayKey())||0
+    );
+    const format=s=>
+      Math.floor(s/3600)+'시간 '+
+      Math.floor(s%3600/60)+'분';
+    document.getElementById('todayTime')
+      .textContent=format(today);
+    document.getElementById('totalTime')
+      .textContent=format(total);
+  }
+
+  let lastTick=Date.now();
+
+  setInterval(()=>{
+    const now=Date.now();
+    const elapsed=Math.min((now-lastTick)/1000,2);
+    lastTick=now;
+
+    if(!player.paused&&!player.ended&&
+       player.readyState>=3){
+      for(const key of [
+        'lawTotalSeconds',
+        'lawSeconds_'+dayKey()
+      ]){
+        localStorage.setItem(key,
+          Number(localStorage.getItem(key)||0)+elapsed);
+      }
+      updateStats();
+    }
+
+    if(deadline){
+      const remaining=Math.max(0,
+        Math.ceil((deadline-now)/1000));
+      document.getElementById('timerText')
+        .textContent='남은 시간: '+
+          Math.floor(remaining/60)+'분 '+
+          remaining%60+'초';
+    }
+  },1000);
+
+  if('mediaSession' in navigator){
+    navigator.mediaSession.metadata=
+      new MediaMetadata({
+        title:'민법 총칙',
+        artist:'법, 듣다'
+      });
+  }
+
+  function savePosition(){
+    if(Number.isFinite(player.currentTime)){
+      localStorage.setItem(
+        'lawPosition_'+voice.value,
+        player.currentTime
+      );
+    }
+  }
+
+  player.addEventListener('timeupdate',savePosition);
+  player.addEventListener('pause',savePosition);
+
+  player.addEventListener('loadedmetadata',()=>{
+    const position=Number(
+      localStorage.getItem(
+        'lawPosition_'+voice.value
+      )||0
+    );
+    if(position>0&&position<player.duration){
+      player.currentTime=position;
+    }
+  });
+
+  updateStats();
+})();
+</script>
+  
 </body>
 </html>
