@@ -1,0 +1,386 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="법, 듣다">
+<meta name="theme-color" content="#293A4C">
+<title>법, 듣다</title>
+<style>
+:root {
+  --bg:#F5F1E8;
+  --card:#FFFCF6;
+  --ink:#293A4C;
+  --muted:#827B70;
+  --line:#DED8CC;
+  --cover:#293A4C;
+  --accent:#D3BA8A;
+}
+body.dark {
+  --bg:#19202E;
+  --card:#252F43;
+  --ink:#F1EEE8;
+  --muted:#AABBD8;
+  --line:#414B60;
+  --cover:#252F43;
+  --accent:#AABBD8;
+}
+* {box-sizing:border-box}
+body {
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,
+  "Apple SD Gothic Neo",sans-serif;
+  transition:background .25s,color .25s;
+}
+main {max-width:480px;margin:auto;padding:28px 22px 100px}
+header {
+  display:flex;justify-content:space-between;
+  align-items:center;margin-bottom:28px;
+}
+h1 {font-size:26px;letter-spacing:-1px;margin:0}
+h2 {font-size:21px;margin:16px 0 8px}
+button,select,input {font:inherit}
+button {
+  cursor:pointer;border:0;color:var(--ink);
+  background:transparent;padding:12px;
+  border-radius:12px;
+}
+select {
+  width:100%;padding:14px;border:1px solid var(--line);
+  background:var(--card);color:var(--ink);
+  border-radius:12px;margin:10px 0;
+}
+.cover {
+  border-radius:24px;background:var(--cover);
+  aspect-ratio:1.2;display:flex;
+  flex-direction:column;align-items:center;
+  justify-content:center;color:#F5F1E8;
+  overflow:hidden;
+}
+.cover svg {width:75%;max-height:190px}
+.cover-title {font-family:serif;font-size:32px;letter-spacing:12px}
+.cover small {color:var(--accent);letter-spacing:4px;margin:12px}
+.card {
+  background:var(--card);border-radius:18px;
+  padding:18px;margin-top:18px;
+}
+.muted {color:var(--muted);font-size:13px}
+.row {
+  display:flex;justify-content:space-between;
+  align-items:center;gap:10px;
+}
+.controls {
+  display:flex;justify-content:center;
+  align-items:center;gap:9px;margin:18px 0;
+}
+.play {
+  width:68px;height:68px;border-radius:50%;
+  background:var(--ink);color:var(--bg);
+  font-size:26px;
+}
+input[type=range] {
+  width:100%;accent-color:var(--ink);
+}
+.active {background:var(--line)}
+nav {
+  position:fixed;bottom:0;left:0;right:0;
+  display:flex;justify-content:center;
+  background:var(--card);border-top:1px solid var(--line);
+  padding:10px 10px calc(10px + env(safe-area-inset-bottom));
+}
+nav button {width:30%;max-width:150px;font-size:14px}
+article {line-height:1.9;font-size:15px}
+article strong {display:block;margin:18px 0 5px}
+.hidden {display:none}
+.upload {
+  display:block;text-align:center;padding:14px;
+  border:1px dashed var(--muted);
+  border-radius:12px;cursor:pointer;margin:12px 0;
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>법, 듣다</h1>
+  <button id="theme">☾ 야간</button>
+</header>
+
+<section id="listen">
+<div class="cover">
+<svg viewBox="0 0 260 160" fill="none">
+<g stroke="var(--accent)" stroke-width="0.8">
+<circle cx="130" cy="80" r="12"/>
+<circle cx="130" cy="80" r="20"/>
+<circle cx="130" cy="80" r="28"/>
+<circle cx="130" cy="80" r="36"/>
+<circle cx="130" cy="80" r="44"/>
+<circle cx="130" cy="80" r="52"/>
+<circle cx="130" cy="80" r="60"/>
+<circle cx="130" cy="80" r="68"/>
+<path d="M10 80H50 M210 80H250"/>
+</g>
+</svg>
+<div class="cover-title">民 法</div>
+<small>CIVIL ACT</small>
+</div>
+<div class="row">
+<div>
+<h2>민법 총칙</h2>
+<div class="muted">제1조 — 제3조</div>
+</div>
+<button id="bookmark">☆</button>
+</div>
+
+<select id="voice">
+<option value="voice1">낭독자 01</option>
+<option value="voice2">낭독자 02</option>
+<option value="voice3">낭독자 03</option>
+<option value="voice4">낭독자 04</option>
+</select>
+
+<input type="range" id="progress" min="0" max="100" value="0">
+<div class="row muted">
+<span id="elapsed">0:00</span>
+<span id="duration">0:00</span>
+</div>
+
+<div class="controls">
+<button id="repeat">↻</button>
+<button id="back">−10초</button>
+<button id="play" class="play">▶</button>
+<button id="forward">+10초</button>
+<button id="speed">1.0×</button>
+</div>
+
+<div class="muted" id="status">음원을 등록해 주세요.</div>
+
+<div class="card">
+<label class="upload">
+＋ MP3 음원 등록
+<input id="files" type="file" accept="audio/*,.mp3" multiple hidden>
+</label>
+<div class="muted" id="fileStatus">voice1.mp3 ~ voice4.mp3 선택</div>
+</div>
+
+<div class="card">
+<article>
+<strong>제1조 (법원)</strong>
+민사에 관하여 법률에 규정이 없으면 관습법에 의하고 관습법이 없으면 조리에 의한다.
+<strong>제2조 (신의성실)</strong>
+① 권리의 행사와 의무의 이행은 신의에 좇아 성실히 하여야 한다.<br>
+② 권리는 남용하지 못한다.
+<strong>제3조 (권리능력의 존속기간)</strong>
+사람은 생존한 동안 권리와 의무의 주체가 된다.
+</article>
+</div>
+</section>
+
+<section id="library" class="hidden">
+<h2>법률 서재</h2>
+<div class="card">
+<button onclick="show('listen')">민법 · 제1조~제3조　›</button>
+</div>
+<div class="card">헌법 <p class="muted">등록 예정</p></div>
+<div class="card">상법 <p class="muted">등록 예정</p></div>
+<div class="card">민사집행법 <p class="muted">등록 예정</p></div>
+<div class="card">부동산등기법 <p class="muted">등록 예정</p></div>
+</section>
+
+<section id="saved" class="hidden">
+<h2>보관함</h2>
+<div class="card" id="savedList"></div>
+</section>
+
+</main>
+<nav>
+<button onclick="show('library')">▤<br>서재</button>
+<button onclick="show('listen')">♫<br>듣기</button>
+<button onclick="show('saved')">☆<br>보관함</button>
+</nav>
+
+<audio id="audio" preload="metadata"></audio>
+<script>
+const $=id=>document.getElementById(id);
+const audio=$('audio');
+let urls={};
+let rates=[0.8,0.9,1,1.1,1.2,1.5];
+let rate=2;
+let saved=localStorage.getItem('savedLaw')==='yes';
+
+function show(id){
+  ['listen','library','saved'].forEach(s=>{
+    $(s).classList.toggle('hidden',s!==id);
+  });
+  if(id==='saved') renderSaved();
+  window.scrollTo(0,0);
+}
+
+function setTheme(dark){
+  document.body.classList.toggle('dark',dark);
+  $('theme').textContent=dark?'☀ 주간':'☾ 야간';
+  localStorage.setItem('lawTheme',dark?'dark':'light');
+}
+setTheme(localStorage.getItem('lawTheme')==='dark');
+$('theme').onclick=()=>setTheme(
+  !document.body.classList.contains('dark')
+);
+
+function renderSaved(){
+  $('bookmark').textContent=saved?'★':'☆';
+  $('savedList').innerHTML=saved
+    ? '<button onclick="show(\'listen\')">민법 제1조~제3조　›</button>'
+    : '저장된 조문이 없습니다.';
+}
+$('bookmark').onclick=()=>{
+  saved=!saved;
+  localStorage.setItem('savedLaw',saved?'yes':'no');
+  renderSaved();
+};
+renderSaved();
+
+const dbPromise=new Promise((resolve,reject)=>{
+  const req=indexedDB.open('LawListenAudio',1);
+  req.onupgradeneeded=()=>{
+    req.result.createObjectStore('voices');
+  };
+  req.onsuccess=()=>resolve(req.result);
+  req.onerror=()=>reject(req.error);
+});
+
+async function storeVoice(key,file){
+  const db=await dbPromise;
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('voices','readwrite');
+    tx.objectStore('voices').put(file,key);
+    tx.oncomplete=resolve;
+    tx.onerror=()=>reject(tx.error);
+    tx.onabort=()=>reject(tx.error);
+  });
+}
+
+function addVoice(key,file){
+  if(urls[key]) URL.revokeObjectURL(urls[key]);
+  urls[key]=URL.createObjectURL(file);
+}
+
+async function restore(){
+  try{
+    const db=await dbPromise;
+    const tx=db.transaction('voices','readonly');
+    const req=tx.objectStore('voices').openCursor();
+    req.onsuccess=()=>{
+      const cur=req.result;
+      if(cur){
+        addVoice(cur.key,cur.value);
+        cur.continue();
+      }else{
+        updateFiles();
+        loadVoice();
+      }
+    };
+  }catch(e){
+    $('status').textContent='음원 저장소를 열 수 없습니다.';
+  }
+}
+
+function updateFiles(){
+  $('fileStatus').textContent=
+    '등록된 목소리: '+Object.keys(urls).length+' / 4';
+}
+
+$('files').onchange=async e=>{
+  let failed=false;
+  for(const file of e.target.files){
+    const match=file.name.match(/^voice([1-4])\.mp3$/i);
+    if(!match) continue;
+    const key='voice'+match[1];
+    addVoice(key,file);
+    try{await storeVoice(key,file)}
+    catch(err){failed=true}
+  }
+  updateFiles();
+  loadVoice();
+  if(failed) $('status').textContent=
+    '음원은 재생할 수 있으나 영구 저장에 실패했습니다.';
+};
+
+function loadVoice(){
+  audio.pause();
+  const key=$('voice').value;
+  localStorage.setItem('lawVoice',key);
+  if(urls[key]){
+    audio.src=urls[key];
+    audio.playbackRate=rates[rate];
+    $('status').textContent='재생 준비 완료';
+  }else{
+    audio.removeAttribute('src');
+    audio.load();
+    $('status').textContent='선택한 목소리의 MP3를 등록해 주세요.';
+  }
+  $('progress').value=0;
+  $('elapsed').textContent='0:00';
+  $('duration').textContent='0:00';
+}
+$('voice').value=localStorage.getItem('lawVoice')||'voice1';
+$('voice').onchange=loadVoice;
+
+$('play').onclick=()=>{
+  if(!urls[$('voice').value]){
+    $('files').click();
+    return;
+  }
+  if(audio.paused){
+    audio.play().catch(()=>{
+      $('status').textContent='음원을 재생하지 못했습니다.';
+    });
+  }else audio.pause();
+};
+
+audio.onplay=()=>{$('play').textContent='Ⅱ'};
+audio.onpause=()=>{$('play').textContent='▶'};
+audio.onended=()=>{$('play').textContent='▶'};
+
+function time(t){
+  if(!Number.isFinite(t))return '0:00';
+  return Math.floor(t/60)+':'+
+    String(Math.floor(t%60)).padStart(2,'0');
+}
+audio.ontimeupdate=()=>{
+  $('elapsed').textContent=time(audio.currentTime);
+  $('duration').textContent=time(audio.duration);
+  if(audio.duration)
+    $('progress').value=audio.currentTime/audio.duration*100;
+};
+audio.onloadedmetadata=()=>{
+  $('duration').textContent=time(audio.duration);
+  audio.playbackRate=rates[rate];
+};
+$('progress').oninput=e=>{
+  if(Number.isFinite(audio.duration))
+    audio.currentTime=e.target.value/100*audio.duration;
+};
+$('back').onclick=()=>{
+  audio.currentTime=Math.max(0,audio.currentTime-10);
+};
+$('forward').onclick=()=>{
+  if(Number.isFinite(audio.duration))
+    audio.currentTime=Math.min(audio.duration,audio.currentTime+10);
+};
+$('repeat').onclick=()=>{
+  audio.loop=!audio.loop;
+  $('repeat').classList.toggle('active',audio.loop);
+};
+$('speed').onclick=()=>{
+  rate=(rate+1)%rates.length;
+  audio.playbackRate=rates[rate];
+  $('speed').textContent=rates[rate].toFixed(1)+'×';
+};
+restore();
+</script>
+</body>
+</html>
