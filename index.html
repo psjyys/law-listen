@@ -1708,5 +1708,613 @@ function collectText(node,lines){
 })();
 </script>
 
+<script>
+(()=>{
+  const el=id=>document.getElementById(id);
+  const library=el('library');
+
+  if(!library||el('albumManager'))return;
+
+  const panel=document.createElement('div');
+  panel.id='albumManager';
+  panel.className='card';
+
+  panel.innerHTML=`
+    <style>
+      #albumManager input:not([type=file]),
+      #albumManager textarea {
+        width:100%;
+        padding:12px;
+        margin:8px 0 14px;
+        border:1px solid var(--line);
+        border-radius:10px;
+        color:var(--ink);
+        background:var(--card);
+        font:inherit;
+      }
+      #albumManager textarea {
+        min-height:160px;
+        line-height:1.8;
+      }
+      #albumAudio {
+        width:100%;
+        margin:12px 0;
+      }
+      #albumOriginal {
+        white-space:pre-wrap;
+        line-height:1.9;
+      }
+    </style>
+
+    <h2>연속 듣기</h2>
+
+    <button id="addAlbum" class="lawAction">
+      ＋ 음원 일괄 등록
+    </button>
+
+    <div id="albumForm" class="hidden">
+
+      <h3>새로운 학습 목록</h3>
+
+      <label>법률명</label>
+      <input id="albumLaw"
+        value="민법">
+
+      <label>학습 제목</label>
+      <input id="albumTitle"
+        placeholder="권리능력과 행위능력">
+
+      <label>조문 범위</label>
+      <input id="albumRange"
+        placeholder="제3조~제17조">
+
+      <label>낭독자</label>
+      <input id="albumNarrator"
+        placeholder="목소리 이름">
+
+      <label>법률 원문</label>
+      <textarea id="albumText"></textarea>
+
+      <button id="importAlbumText">
+        불러온 법률 원문 가져오기
+      </button>
+
+      <label class="upload">
+        ＋ MP3 파일 여러 개 선택
+        <input id="albumFiles" type="file"
+          accept="audio/*,.mp3"
+          multiple hidden>
+      </label>
+
+      <div id="albumFileList"></div>
+
+      <button id="saveAlbum" class="lawAction">
+        학습 목록 저장
+      </button>
+
+      <button id="cancelAlbum">취소</button>
+
+      <p id="albumMessage" class="muted"></p>
+    </div>
+
+    <div id="albumList"></div>
+
+    <div id="albumPlayer" class="hidden">
+
+      <hr style="border:0;
+        border-top:1px solid var(--line)">
+
+      <h2 id="playingAlbum"></h2>
+      <p id="playingRange" class="muted"></p>
+      <p id="trackInfo"></p>
+
+      <audio id="albumAudio"
+        controls preload="metadata"></audio>
+
+      <div class="row">
+        <button id="prevTrack">⏮ 이전</button>
+        <button id="nextTrack">다음 ⏭</button>
+      </div>
+
+      <label>재생 속도</label>
+      <select id="albumSpeed">
+        <option value="0.8">0.8배</option>
+        <option value="0.9">0.9배</option>
+        <option value="1" selected>1.0배</option>
+        <option value="1.2">1.2배</option>
+        <option value="1.5">1.5배</option>
+      </select>
+
+      <button id="albumRepeat">
+        ↻ 전체 반복: 꺼짐
+      </button>
+
+      <h3>재생 목록</h3>
+      <div id="trackList"></div>
+
+      <details>
+        <summary>법률 원문 보기</summary>
+        <article id="albumOriginal"></article>
+      </details>
+
+      <button id="closeAlbum">닫기</button>
+    </div>
+  `;
+
+  library.appendChild(panel);
+
+  const player=el('albumAudio');
+
+  let files=[];
+  let album=null;
+  let trackIndex=0;
+  let objectURL=null;
+  let repeat=false;
+  let loading=false;
+  let loadToken=0;
+
+  const database=new Promise((resolve,reject)=>{
+    const req=indexedDB.open('LawListenAlbums',1);
+
+    req.onupgradeneeded=()=>{
+      if(!req.result.objectStoreNames
+        .contains('albums')){
+        req.result.createObjectStore(
+          'albums',{keyPath:'id'});
+      }
+    };
+
+    req.onsuccess=()=>resolve(req.result);
+    req.onerror=()=>reject(req.error);
+  });
+
+  async function transact(mode,action){
+    const db=await database;
+
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction('albums',mode);
+      const req=action(tx.objectStore('albums'));
+
+      let result;
+
+      req.onsuccess=()=>{result=req.result};
+      tx.oncomplete=()=>resolve(result);
+      tx.onerror=()=>reject(tx.error);
+      tx.onabort=()=>reject(tx.error);
+    });
+  }
+
+  el('addAlbum').onclick=()=>{
+    el('albumForm').classList.toggle('hidden');
+  };
+
+  el('cancelAlbum').onclick=()=>{
+    el('albumForm').classList.add('hidden');
+  };
+
+  el('importAlbumText').onclick=()=>{
+    const original=el('lawOriginal')?.value;
+
+    if(!original){
+      alert('법률 원문을 먼저 불러와 주세요.');
+      return;
+    }
+
+    el('albumText').value=original;
+    el('albumLaw').value=
+      el('lawApiQuery')?.value||'민법';
+
+    const start=el('lawStart')?.value;
+    const end=el('lawEnd')?.value;
+
+    el('albumRange').value=
+      '제'+start+'조~제'+end+'조';
+
+    const topic=el('studyTopic');
+
+    if(topic&&topic.value!==''){
+      el('albumTitle').value=
+        topic.options[topic.selectedIndex]
+          .textContent.split(' · ')[0];
+    }else{
+      el('albumTitle').value=
+        el('albumRange').value;
+    }
+  };
+
+  function renderFiles(){
+    const list=el('albumFileList');
+    list.replaceChildren();
+
+    files.forEach((file,i)=>{
+      const row=document.createElement('div');
+      row.className='lawEntry';
+
+      const name=document.createElement('div');
+      name.textContent=(i+1)+'. '+file.name;
+
+      const up=document.createElement('button');
+      up.textContent='↑';
+      up.disabled=i===0;
+
+      up.onclick=()=>{
+        [files[i-1],files[i]]=
+          [files[i],files[i-1]];
+        renderFiles();
+      };
+
+      const down=document.createElement('button');
+      down.textContent='↓';
+      down.disabled=i===files.length-1;
+
+      down.onclick=()=>{
+        [files[i+1],files[i]]=
+          [files[i],files[i+1]];
+        renderFiles();
+      };
+
+      const remove=document.createElement('button');
+      remove.textContent='제외';
+      remove.onclick=()=>{
+        files.splice(i,1);
+        renderFiles();
+      };
+
+      row.append(name,up,down,remove);
+      list.appendChild(row);
+    });
+  }
+
+  el('albumFiles').onchange=e=>{
+    files=Array.from(e.target.files).sort(
+      (a,b)=>a.name.localeCompare(
+        b.name,'ko',{numeric:true}
+      )
+    );
+
+    renderFiles();
+  };
+
+  el('saveAlbum').onclick=async()=>{
+    const law=el('albumLaw').value.trim();
+    const title=el('albumTitle').value.trim();
+
+    if(!law||!title||!files.length){
+      el('albumMessage').textContent=
+        '법률명, 제목, 음원을 입력해 주세요.';
+      return;
+    }
+
+    const item={
+      id:Date.now().toString(),
+      law,
+      title,
+      range:el('albumRange').value.trim(),
+      narrator:el('albumNarrator').value.trim(),
+      text:el('albumText').value,
+      tracks:files.map(file=>({
+        name:file.name,
+        audio:file
+      }))
+    };
+
+    const button=el('saveAlbum');
+    button.disabled=true;
+
+    try{
+      await transact('readwrite',s=>s.put(item));
+
+      files=[];
+      renderFiles();
+
+      ['albumTitle','albumRange',
+       'albumNarrator','albumText','albumFiles']
+        .forEach(id=>{el(id).value=''});
+
+      el('albumForm').classList.add('hidden');
+      el('albumMessage').textContent='';
+
+      await renderAlbums();
+
+    }catch(e){
+      el('albumMessage').textContent=
+        '저장 실패. 기기의 저장 공간을 확인해 주세요.';
+    }finally{
+      button.disabled=false;
+    }
+  };
+
+  async function renderAlbums(){
+    const list=el('albumList');
+    list.replaceChildren();
+
+    try{
+      const items=await transact(
+        'readonly',s=>s.getAll()
+      );
+
+      if(!items.length){
+        list.textContent='등록된 연속 듣기 자료가 없습니다.';
+        return;
+      }
+
+      items.sort((a,b)=>
+        a.law.localeCompare(b.law,'ko')||
+        Number(a.id)-Number(b.id)
+      );
+
+      items.forEach(item=>{
+        const card=document.createElement('div');
+        card.className='lawEntry';
+
+        const title=document.createElement('strong');
+        title.textContent=
+          item.law+' · '+item.title;
+
+        const detail=document.createElement('p');
+        detail.className='muted';
+        detail.textContent=[
+          item.range,
+          item.narrator,
+          '음원 '+item.tracks.length+'개'
+        ].filter(Boolean).join(' · ');
+
+        const play=document.createElement('button');
+        play.textContent='▶ 연속 듣기';
+        play.onclick=()=>openAlbum(item);
+
+        const remove=document.createElement('button');
+        remove.textContent='삭제';
+
+        remove.onclick=async()=>{
+          if(!confirm('이 학습 목록을 삭제할까요?'))
+            return;
+
+          try{
+            if(album?.id===item.id)closeAlbum();
+
+            await transact('readwrite',
+              s=>s.delete(item.id));
+
+            localStorage.removeItem(
+              'albumPosition_'+item.id
+            );
+
+            await renderAlbums();
+          }catch(e){
+            alert('삭제하지 못했습니다.');
+          }
+        };
+
+        card.append(title,detail,play,remove);
+        list.appendChild(card);
+      });
+
+    }catch(e){
+      list.textContent=
+        '학습 목록을 불러오지 못했습니다.';
+    }
+  }
+
+  function savePosition(){
+    if(!album||loading||
+       !Number.isFinite(player.currentTime))
+      return;
+
+    localStorage.setItem(
+      'albumPosition_'+album.id,
+      JSON.stringify({
+        index:trackIndex,
+        time:player.currentTime
+      })
+    );
+  }
+
+  function openAlbum(item){
+    closeAlbum();
+
+    album=item;
+
+    el('playingAlbum').textContent=
+      item.law+' · '+item.title;
+
+    el('playingRange').textContent=
+      [item.range,item.narrator]
+        .filter(Boolean).join(' · ');
+
+    el('albumOriginal').textContent=item.text;
+
+    el('albumPlayer')
+      .classList.remove('hidden');
+
+    let saved={index:0,time:0};
+
+    try{
+      saved=JSON.parse(
+        localStorage.getItem(
+          'albumPosition_'+item.id
+        )
+      )||saved;
+    }catch(e){}
+
+    loadTrack(
+      Math.max(0,Math.min(
+        saved.index||0,item.tracks.length-1
+      )),
+      saved.time||0,false
+    );
+
+    el('albumPlayer').scrollIntoView({
+      behavior:'smooth'
+    });
+  }
+
+  function loadTrack(index,time=0,autoplay=false){
+    if(!album||!album.tracks[index])return;
+
+    savePosition();
+
+    loading=true;
+    const token=++loadToken;
+
+    player.pause();
+    trackIndex=index;
+
+    if(objectURL)
+      URL.revokeObjectURL(objectURL);
+
+    objectURL=URL.createObjectURL(
+      album.tracks[index].audio
+    );
+
+    el('trackInfo').textContent=
+      (index+1)+' / '+album.tracks.length+
+      ' · '+album.tracks[index].name;
+
+    player.onloadedmetadata=()=>{
+      if(token!==loadToken)return;
+
+      player.playbackRate=
+        Number(el('albumSpeed').value);
+
+      if(time>0&&time<player.duration){
+        player.currentTime=time;
+      }
+
+      loading=false;
+      savePosition();
+    };
+
+    player.src=objectURL;
+    player.load();
+
+    if(autoplay){
+      player.play().catch(()=>{
+        if(token===loadToken)
+          el('trackInfo').textContent+=
+            ' · 재생 버튼을 눌러주세요.';
+      });
+    }
+
+    if('mediaSession' in navigator &&
+       typeof MediaMetadata!=='undefined'){
+      navigator.mediaSession.metadata=
+        new MediaMetadata({
+          title:album.title+' '+(index+1),
+          artist:'법, 듣다'
+        });
+    }
+
+    renderTracks();
+  }
+
+  function renderTracks(){
+    const list=el('trackList');
+    list.replaceChildren();
+
+    if(!album)return;
+
+    album.tracks.forEach((track,i)=>{
+      const button=document.createElement('button');
+
+      button.style.width='100%';
+      button.style.textAlign='left';
+      button.classList.toggle('active',i===trackIndex);
+
+      button.textContent=
+        (i===trackIndex?'▶ ':'　')+
+        (i+1)+'. '+track.name;
+
+      button.onclick=()=>loadTrack(i,0,true);
+
+      list.appendChild(button);
+    });
+  }
+
+  player.addEventListener('timeupdate',savePosition);
+  player.addEventListener('pause',savePosition);
+
+  player.addEventListener('ended',()=>{
+    if(!album)return;
+
+    if(trackIndex+1<album.tracks.length){
+      loadTrack(trackIndex+1,0,true);
+    }else if(repeat){
+      loadTrack(0,0,true);
+    }else{
+      localStorage.setItem(
+        'albumPosition_'+album.id,
+        JSON.stringify({index:0,time:0})
+      );
+
+      el('trackInfo').textContent=
+        '전체 듣기 완료';
+    }
+  });
+
+  player.addEventListener('play',()=>{
+    el('audio')?.pause();
+    el('extraAudio')?.pause();
+  });
+
+  ['audio','extraAudio'].forEach(id=>{
+    el(id)?.addEventListener(
+      'play',()=>player.pause()
+    );
+  });
+
+  el('prevTrack').onclick=()=>{
+    if(!album)return;
+
+    loadTrack(
+      Math.max(0,trackIndex-1),0,true
+    );
+  };
+
+  el('nextTrack').onclick=()=>{
+    if(!album)return;
+
+    if(trackIndex+1<album.tracks.length)
+      loadTrack(trackIndex+1,0,true);
+    else if(repeat)
+      loadTrack(0,0,true);
+  };
+
+  el('albumSpeed').onchange=()=>{
+    player.playbackRate=
+      Number(el('albumSpeed').value);
+  };
+
+  el('albumRepeat').onclick=()=>{
+    repeat=!repeat;
+    el('albumRepeat').textContent=
+      '↻ 전체 반복: '+(repeat?'켜짐':'꺼짐');
+  };
+
+  function closeAlbum(){
+    savePosition();
+    loading=true;
+    loadToken++;
+
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+
+    if(objectURL)
+      URL.revokeObjectURL(objectURL);
+
+    objectURL=null;
+    album=null;
+    loading=false;
+
+    el('albumPlayer').classList.add('hidden');
+  }
+
+  el('closeAlbum').onclick=closeAlbum;
+
+  renderAlbums();
+})();
+</script>
+
 </body>
 </html>
