@@ -1047,5 +1047,385 @@ restore();
 })();
 </script>
 
+<script>
+(()=>{
+  const el=id=>document.getElementById(id);
+  const panel=el('lawApiPanel');
+
+  if(!panel||el('lawImportPanel')) return;
+
+  const form=document.createElement('div');
+  form.id='lawImportPanel';
+  form.innerHTML=`
+    <hr style="border:0;
+      border-top:1px solid var(--line);
+      margin:24px 0">
+
+    <h2>법률 원문 불러오기</h2>
+
+    <p class="muted">
+      위에 입력한 인증키와 법률명을 사용합니다.
+    </p>
+
+    <div class="row">
+      <div style="flex:1">
+        <label>시작 조문</label>
+        <input id="lawStart" type="number"
+          min="1" max="9999" value="4">
+      </div>
+      <div style="flex:1">
+        <label>종료 조문</label>
+        <input id="lawEnd" type="number"
+          min="1" max="9999" value="17">
+      </div>
+    </div>
+
+    <style>
+      #lawImportPanel input,
+      #lawImportPanel textarea,
+      #lawImportPanel select {
+        width:100%;
+        padding:12px;
+        margin:8px 0;
+        border:1px solid var(--line);
+        border-radius:10px;
+        background:var(--card);
+        color:var(--ink);
+        font:inherit;
+      }
+      #lawOriginal {
+        min-height:320px;
+        line-height:1.9;
+      }
+    </style>
+
+    <button id="fetchLawText" class="lawAction">
+      법률 원문 불러오기
+    </button>
+
+    <p id="importStatus" class="muted"
+      style="white-space:pre-wrap"></p>
+
+    <div id="lawVersion" class="hidden">
+      <label>법령 시행일 선택</label>
+      <select id="lawVersionSelect"></select>
+      <button id="confirmVersion" class="lawAction">
+        선택한 법령 본문 가져오기
+      </button>
+    </div>
+
+    <div id="lawTextArea" class="hidden">
+      <textarea id="lawOriginal" readonly></textarea>
+
+      <button id="copyOriginal" class="lawAction">
+        법률 원문 복사
+      </button>
+
+      <button id="copyNarration" class="lawAction">
+        낭독용 원고 복사
+      </button>
+
+      <button id="sendToLibrary" class="lawAction">
+        ＋ 학습 자료로 가져오기
+      </button>
+
+      <p id="lawSource" class="muted"></p>
+    </div>
+  `;
+
+  panel.appendChild(form);
+
+  let selectedLaws=[];
+  let loadedLaw=null;
+
+  async function request(path,params){
+    const url=new URL(
+      'https://www.law.go.kr/DRF/'+path
+    );
+
+    url.search=new URLSearchParams(params).toString();
+
+    const response=await fetch(url,{
+      cache:'no-store',
+      credentials:'omit'
+    });
+
+    if(!response.ok)
+      throw new Error('HTTP '+response.status);
+
+    return await response.json();
+  }
+
+  function asArray(value){
+    return Array.isArray(value)
+      ?value:value?[value]:[];
+  }
+
+  function normalize(value){
+    return String(value||'').replace(/\s/g,'');
+  }
+
+  function collectText(node,lines){
+    if(Array.isArray(node)){
+      node.forEach(x=>collectText(x,lines));
+      return;
+    }
+
+    if(!node||typeof node!=='object') return;
+
+    for(const [key,value] of Object.entries(node)){
+      if(['조문내용','항내용',
+          '호내용','목내용'].includes(key)){
+
+        const texts=asArray(value)
+          .filter(x=>typeof x==='string')
+          .map(x=>x.trim())
+          .filter(Boolean);
+
+        texts.forEach(text=>lines.push(text));
+
+      }else if(typeof value==='object'){
+        collectText(value,lines);
+      }
+    }
+  }
+
+  function getRange(){
+    const start=Number(el('lawStart').value);
+    const end=Number(el('lawEnd').value);
+
+    if(!Number.isInteger(start)||
+       !Number.isInteger(end)||
+       start<1||end<start||end>9999){
+      throw new Error('조문 범위를 확인해 주세요.');
+    }
+
+    return {start,end};
+  }
+
+  async function loadBody(law){
+    const key=el('lawApiKey').value.trim();
+    const {start,end}=getRange();
+
+    const mst=law['법령일련번호'];
+
+    if(!mst)
+      throw new Error('법령 식별번호를 찾지 못했습니다.');
+
+    const data=await request('lawService.do',{
+      OC:key,
+      target:'law',
+      type:'JSON',
+      MST:mst
+    });
+
+    const root=data['법령'];
+
+    if(!root)
+      throw new Error('법령 본문 응답을 확인하지 못했습니다.');
+
+    const units=asArray(root['조문']?.['조문단위']);
+
+    const articles=units.filter(unit=>{
+      const number=Number(unit['조문번호']);
+      return unit['조문여부']==='조문'&&
+        number>=start&&number<=end;
+    });
+
+    if(!articles.length)
+      throw new Error('해당 범위의 조문이 없습니다.');
+
+    const original=articles.map(unit=>{
+      const lines=[];
+      collectText(unit,lines);
+      return lines.join('\n');
+    }).filter(Boolean).join('\n\n');
+
+    if(!original.trim())
+      throw new Error('조문 내용을 추출하지 못했습니다.');
+
+    const actualNumbers=new Set(
+      articles.map(x=>Number(x['조문번호']))
+    );
+
+    const missing=[];
+    for(let n=start;n<=end;n++){
+      if(!actualNumbers.has(n)) missing.push(n);
+    }
+
+    loadedLaw={
+      name:law['법령명한글'],
+      start,
+      end,
+      date:law['시행일자']||'',
+      original
+    };
+
+    el('lawOriginal').value=original;
+    el('lawTextArea').classList.remove('hidden');
+
+    el('lawSource').textContent=
+      '출처: 국가법령정보센터 · 법령 시행일: '+
+      loadedLaw.date;
+
+    el('importStatus').textContent=
+      '본문 불러오기 성공! '+articles.length+'개 조문'+
+      (missing.length
+        ?'\n미조회 조문 번호: '+missing.join(', ')+
+          '\n삭제 조문 또는 누락 여부를 확인해 주세요.'
+        :'')+
+      '\n학습 전 공식 원문과 대조해 주세요.';
+  }
+
+  function resetResult(){
+    loadedLaw=null;
+    el('lawTextArea').classList.add('hidden');
+    el('lawVersion').classList.add('hidden');
+    el('lawOriginal').value='';
+  }
+
+  el('fetchLawText').onclick=async()=>{
+    const status=el('importStatus');
+    const key=el('lawApiKey').value.trim();
+    const query=el('lawApiQuery').value.trim();
+    const button=el('fetchLawText');
+
+    resetResult();
+
+    if(!key||!query){
+      status.textContent=
+        '위에 인증키와 법률명을 입력해 주세요.';
+      return;
+    }
+
+    button.disabled=true;
+
+    try{
+      getRange();
+      status.textContent='법률 검색 중...';
+
+      const data=await request('lawSearch.do',{
+        OC:key,
+        target:'law',
+        type:'JSON',
+        query:query,
+        display:'100'
+      });
+
+      selectedLaws=asArray(data.LawSearch?.law)
+        .filter(law=>
+          normalize(law['법령명한글'])===
+          normalize(query)
+        );
+
+      if(!selectedLaws.length)
+        throw new Error(
+          '정확히 일치하는 법률명이 없습니다.'
+        );
+
+      if(selectedLaws.length>1){
+        const select=el('lawVersionSelect');
+        select.replaceChildren();
+
+        selectedLaws.forEach((law,index)=>{
+          const option=document.createElement('option');
+          option.value=index;
+          option.textContent=
+            law['법령명한글']+' / 시행일 '+
+            law['시행일자'];
+          select.appendChild(option);
+        });
+
+        el('lawVersion').classList.remove('hidden');
+        status.textContent=
+          '여러 법령 버전이 있습니다. 시행일을 확인해 선택하세요.';
+      }else{
+        status.textContent='본문 조회 중...';
+        await loadBody(selectedLaws[0]);
+      }
+
+    }catch(e){
+      status.textContent='불러오기 실패: '+e.message;
+    }finally{
+      button.disabled=false;
+    }
+  };
+
+  el('confirmVersion').onclick=async()=>{
+    const button=el('confirmVersion');
+    button.disabled=true;
+    loadedLaw=null;
+    el('lawTextArea').classList.add('hidden');
+
+    try{
+      await loadBody(
+        selectedLaws[Number(el('lawVersionSelect').value)]
+      );
+    }catch(e){
+      el('importStatus').textContent=
+        '본문 조회 실패: '+e.message;
+    }finally{
+      button.disabled=false;
+    }
+  };
+
+  async function copy(text){
+    try{
+      await navigator.clipboard.writeText(text);
+      alert('복사되었습니다.');
+    }catch(e){
+      alert('자동 복사에 실패했습니다. 원문을 직접 복사해 주세요.');
+    }
+  }
+
+  el('copyOriginal').onclick=()=>{
+    if(loadedLaw) copy(loadedLaw.original);
+  };
+
+  el('copyNarration').onclick=()=>{
+    if(!loadedLaw)return;
+
+    let text=loadedLaw.original;
+
+    const markers='①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
+
+    for(let i=0;i<markers.length;i++){
+      text=text.split(markers[i])
+        .join('제'+(i+1)+'항. ');
+    }
+
+    text=text.replace(
+      /^제(\d+)조(의\d+)?\s*\(([^)]+)\)/gm,
+      (_,number,branch,title)=>
+        '제'+number+'조'+(branch||'')+
+        '. '+title+'.\n'
+    );
+
+    text=loadedLaw.name+'.\n\n'+text;
+
+    copy(text);
+  };
+
+  el('sendToLibrary').onclick=()=>{
+    if(!loadedLaw)return;
+
+    el('newLaw').value=loadedLaw.name;
+    el('newChapter').value=
+      '제'+loadedLaw.start+'조~제'+loadedLaw.end+'조';
+
+    el('newRange').value=
+      '제'+loadedLaw.start+'조~제'+loadedLaw.end+'조';
+
+    el('newText').value=loadedLaw.original;
+
+    el('lawForm').classList.remove('hidden');
+    el('lawForm').scrollIntoView({
+      behavior:'smooth'
+    });
+  };
+
+})();
+</script>
+
 </body>
 </html>
