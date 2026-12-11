@@ -1165,30 +1165,39 @@ restore();
     return String(value||'').replace(/\s/g,'');
   }
 
-  function collectText(node,lines){
-    if(Array.isArray(node)){
-      node.forEach(x=>collectText(x,lines));
-      return;
-    }
-
-    if(!node||typeof node!=='object') return;
-
-    for(const [key,value] of Object.entries(node)){
-      if(['조문내용','항내용',
-          '호내용','목내용'].includes(key)){
-
-        const texts=asArray(value)
-          .filter(x=>typeof x==='string')
-          .map(x=>x.trim())
-          .filter(Boolean);
-
-        texts.forEach(text=>lines.push(text));
-
-      }else if(typeof value==='object'){
-        collectText(value,lines);
-      }
-    }
+  
+function collectText(node,lines){
+  if(Array.isArray(node)){
+    node.forEach(item=>collectText(item,lines));
+    return;
   }
+
+  if(!node||typeof node!=='object') return;
+
+  const fields=[
+    '조문내용',
+    '항내용',
+    '호내용',
+    '목내용'
+  ];
+
+  fields.forEach(key=>{
+    asArray(node[key]).forEach(value=>{
+      if(typeof value==='string'&&value.trim()){
+        lines.push(value.trim());
+      }
+    });
+  });
+
+  const children=['항','호','목'];
+
+  children.forEach(key=>{
+    if(node[key]){
+      collectText(node[key],lines);
+    }
+  });
+}
+
 
   function getRange(){
     const start=Number(el('lawStart').value);
@@ -1426,6 +1435,6 @@ restore();
 
 })();
 </script>
-
+ㄹ
 </body>
 </html>
