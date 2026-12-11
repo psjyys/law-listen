@@ -1166,6 +1166,7 @@ restore();
   }
 
   
+
 function collectText(node,lines){
   if(Array.isArray(node)){
     node.forEach(item=>collectText(item,lines));
@@ -1174,30 +1175,53 @@ function collectText(node,lines){
 
   if(!node||typeof node!=='object') return;
 
-  const fields=[
-    '조문내용',
-    '항내용',
-    '호내용',
-    '목내용'
-  ];
+  if(node['조문번호']!==undefined){
+    const number=Number(node['조문번호']);
+    const branch=Number(node['조문가지번호']||0);
+    const title=String(node['조문제목']||'').trim();
 
-  fields.forEach(key=>{
-    asArray(node[key]).forEach(value=>{
-      if(typeof value==='string'&&value.trim()){
-        lines.push(value.trim());
+    const label='제'+number+'조'+
+      (branch?'의'+branch:'');
+
+    const heading=label+
+      (title?'('+title+')':'');
+
+    lines.push(heading);
+
+    asArray(node['조문내용']).forEach(value=>{
+      if(typeof value!=='string') return;
+
+      let text=value.trim();
+
+      if(text.startsWith(heading)){
+        text=text.slice(heading.length).trim();
+      }else if(text.startsWith(label)){
+        text=text.slice(label.length).trim();
+
+        if(title&&text.startsWith('('+title+')')){
+          text=text.slice(title.length+2).trim();
+        }
       }
+
+      if(text) lines.push(text);
     });
-  });
 
-  const children=['항','호','목'];
+  }else{
+    ['항내용','호내용','목내용'].forEach(key=>{
+      asArray(node[key]).forEach(value=>{
+        if(typeof value==='string'&&value.trim()){
+          lines.push(value.trim());
+        }
+      });
+    });
+  }
 
-  children.forEach(key=>{
+  ['항','호','목'].forEach(key=>{
     if(node[key]){
       collectText(node[key],lines);
     }
   });
 }
-
 
   function getRange(){
     const start=Number(el('lawStart').value);
