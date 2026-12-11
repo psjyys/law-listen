@@ -2547,5 +2547,226 @@ function collectText(node,lines){
 })();
 </script>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<script>
+(()=>{
+  const el=id=>document.getElementById(id);
+
+  if(el('cloudAccount'))return;
+
+  const url='여기에_API_URL_입력';
+  const key='여기에_Publishable_key_입력';
+
+  const panel=document.createElement('div');
+  panel.id='cloudAccount';
+  panel.className='card';
+
+  panel.innerHTML=`
+    <style>
+      #cloudAccount input {
+        width:100%;
+        box-sizing:border-box;
+        padding:12px;
+        margin:8px 0 14px;
+        border:1px solid var(--line);
+        border-radius:10px;
+        background:var(--card);
+        color:var(--ink);
+        font:inherit;
+      }
+      #cloudAccount button {
+        margin-top:10px;
+      }
+    </style>
+
+    <h2>나의 계정</h2>
+
+    <p class="muted">
+      맥북 · 아이폰 학습 자료 연동
+    </p>
+
+    <div id="cloudLoginForm">
+
+      <label>이메일</label>
+      <input id="cloudEmail"
+        type="email"
+        autocomplete="username"
+        placeholder="이메일 주소">
+
+      <label>비밀번호</label>
+      <input id="cloudPassword"
+        type="password"
+        autocomplete="current-password"
+        placeholder="앱 로그인 비밀번호">
+
+      <button id="cloudLogin"
+        class="lawAction">
+        로그인
+      </button>
+
+    </div>
+
+    <div id="cloudUserInfo" class="hidden">
+
+      <p id="cloudUserEmail"></p>
+
+      <button id="cloudTest"
+        class="lawAction">
+        데이터베이스 연결 확인
+      </button>
+
+      <button id="cloudLogout">
+        로그아웃
+      </button>
+
+    </div>
+
+    <p id="cloudStatus"
+      style="white-space:pre-wrap;
+      line-height:1.7"></p>
+  `;
+
+  el('library').appendChild(panel);
+
+  const status=el('cloudStatus');
+
+  if(!window.supabase){
+    status.textContent=
+      '연결 라이브러리를 불러오지 못했습니다.';
+    return;
+  }
+
+  if(!url.startsWith('https://')||
+     !key.startsWith('sb_publishable_')){
+    status.textContent=
+      'API URL과 공개용 키를 설정해 주세요.';
+    return;
+  }
+
+  const client=window.supabase.createClient(
+    url,key,{
+      auth:{
+        persistSession:true,
+        autoRefreshToken:true,
+        detectSessionInUrl:false,
+        storageKey:'law-listen-auth'
+      }
+    }
+  );
+
+  window.lawCloud=client;
+
+  function updateAccount(session){
+    const signedIn=Boolean(session?.user);
+
+    el('cloudLoginForm').classList.toggle(
+      'hidden',signedIn
+    );
+
+    el('cloudUserInfo').classList.toggle(
+      'hidden',!signedIn
+    );
+
+    el('cloudUserEmail').textContent=
+      signedIn?session.user.email:'';
+
+    status.textContent=signedIn
+      ?'로그인되었습니다.'
+      :'로그인해 주세요.';
+  }
+
+  el('cloudLogin').onclick=async()=>{
+    const email=el('cloudEmail').value.trim();
+    const password=el('cloudPassword').value;
+    const button=el('cloudLogin');
+
+    if(!email||!password){
+      status.textContent=
+        '이메일과 비밀번호를 입력해 주세요.';
+      return;
+    }
+
+    button.disabled=true;
+    status.textContent='로그인 중...';
+
+    try{
+      const {data,error}=
+        await client.auth.signInWithPassword({
+          email,password
+        });
+
+      if(error)throw error;
+
+      el('cloudPassword').value='';
+      updateAccount(data.session);
+
+    }catch(e){
+      status.textContent=
+        '로그인 실패: '+e.message;
+    }finally{
+      button.disabled=false;
+    }
+  };
+
+  el('cloudLogout').onclick=async()=>{
+    const {error}=await client.auth.signOut();
+
+    if(error){
+      status.textContent=
+        '로그아웃 실패: '+error.message;
+      return;
+    }
+
+    updateAccount(null);
+  };
+
+  el('cloudTest').onclick=async()=>{
+    status.textContent='연결 확인 중...';
+
+    try{
+      const materials=await client
+        .from('law_materials')
+        .select('id')
+        .limit(1);
+
+      if(materials.error)
+        throw materials.error;
+
+      const progress=await client
+        .from('law_progress')
+        .select('id')
+        .limit(1);
+
+      if(progress.error)
+        throw progress.error;
+
+      status.textContent=
+        '데이터베이스 연결 성공!\n'+
+        '학습 자료와 학습 기록 조회 가능';
+
+    }catch(e){
+      status.textContent=
+        '연결 실패: '+e.message;
+    }
+  };
+
+  client.auth.onAuthStateChange(
+    (event,session)=>updateAccount(session)
+  );
+
+  client.auth.getSession().then(
+    ({data,error})=>{
+      if(error){
+        status.textContent=error.message;
+        return;
+      }
+      updateAccount(data.session);
+    }
+  );
+
+})();
+</script>
+
 </body>
 </html>
