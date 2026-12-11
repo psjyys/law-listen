@@ -1459,6 +1459,254 @@ function collectText(node,lines){
 
 })();
 </script>
-ㄹ
+
+<script>
+(()=>{
+  const el=id=>document.getElementById(id);
+  const panel=el('lawImportPanel');
+
+  if(!panel||el('narrationTools')) return;
+
+  const topics=[
+    ['통칙',1,2],
+    ['권리능력과 행위능력',3,17],
+    ['주소',18,21],
+    ['부재와 실종',22,30],
+    ['법인',31,97],
+    ['물건',98,102],
+    ['법률행위',103,154],
+    ['기간',155,161],
+    ['소멸시효',162,184]
+  ];
+
+  const tools=document.createElement('div');
+  tools.id='narrationTools';
+
+  tools.innerHTML=`
+    <div class="card">
+      <h2>학습 주제 선택</h2>
+      <label>민법 총칙</label>
+      <select id="studyTopic">
+        <option value="">직접 범위 지정</option>
+      </select>
+      <button id="loadTopic" class="lawAction">
+        선택한 주제 원문 불러오기
+      </button>
+    </div>
+  `;
+
+  panel.prepend(tools);
+
+  topics.forEach((topic,i)=>{
+    const option=document.createElement('option');
+    option.value=i;
+    option.textContent=
+      topic[0]+' · 제'+topic[1]+'조~제'+topic[2]+'조';
+    el('studyTopic').appendChild(option);
+  });
+
+  el('studyTopic').onchange=()=>{
+    const value=el('studyTopic').value;
+    if(value==='') return;
+
+    const topic=topics[Number(value)];
+
+    el('lawApiQuery').value='민법';
+    el('lawStart').value=topic[1];
+    el('lawEnd').value=topic[2];
+  };
+
+  el('loadTopic').onclick=()=>{
+    if(el('studyTopic').value===''){
+      alert('학습 주제를 선택해 주세요.');
+      return;
+    }
+    el('fetchLawText').click();
+  };
+
+  const splitPanel=document.createElement('div');
+  splitPanel.className='card';
+
+  splitPanel.innerHTML=`
+    <h2>낭독용 원고 제작</h2>
+    <p class="muted">
+      불러온 법률 원문을 낭독용으로 변환하고
+      적절한 분량으로 나눕니다.
+    </p>
+
+    <label>원고당 최대 글자 수</label>
+    <select id="scriptLimit">
+      <option value="500">500자</option>
+      <option value="1000" selected>1,000자</option>
+      <option value="1500">1,500자</option>
+      <option value="2000">2,000자</option>
+    </select>
+
+    <button id="makeScripts" class="lawAction">
+      낭독용 원고 자동 분할
+    </button>
+
+    <p id="scriptSummary" class="muted"></p>
+    <div id="scriptList"></div>
+
+    <button id="openClova">
+      클로바더빙 열기 ↗
+    </button>
+
+    <p class="muted">
+      음원 제작은 클로바더빙에서 진행합니다.
+      이용 조건과 무료 한도를 확인해 주세요.
+    </p>
+  `;
+
+  el('lawTextArea').appendChild(splitPanel);
+
+  function convert(text){
+    const markers=
+      '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
+
+    text=text.replace(
+      /^제\s*(\d+)조(의\s*\d+)?\s*\(([^)]+)\)/gm,
+      (_,number,branch,title)=>
+        '제'+number+'조'+(branch||'')+
+        '. '+title+'.\n'
+    );
+
+    text=text.replace(
+      new RegExp('^\\s*(['+markers+'])','gm'),
+      (_,marker)=>
+        '제'+(markers.indexOf(marker)+1)+'항. '
+    );
+
+    return text.trim();
+  }
+
+  function splitText(text,max){
+    const paragraphs=text.split(
+      /(?=^제\s*\d+조(?:의\s*\d+)?\s*\()/m
+    ).filter(x=>x.trim());
+
+    const chunks=[];
+    let current='';
+
+    function flush(){
+      if(current.trim()){
+        chunks.push(current.trim());
+        current='';
+      }
+    }
+
+    function add(part){
+      const next=current
+        ?current+'\n\n'+part
+        :part;
+
+      if(next.length>max) flush();
+
+      current=current
+        ?current+'\n\n'+part
+        :part;
+    }
+
+    for(const paragraph of paragraphs){
+      const part=convert(paragraph);
+
+      if(part.length<=max){
+        add(part);
+      }else{
+        flush();
+
+        const sentences=part.match(
+          /[^.!?\n]+[.!?]?|\n+/g
+        )||[part];
+
+        for(let sentence of sentences){
+          while(sentence.length>max){
+            let cut=sentence.lastIndexOf(' ',max);
+            if(cut<=0) cut=max;
+
+            add(sentence.slice(0,cut));
+            flush();
+            sentence=sentence.slice(cut);
+          }
+          if(sentence) add(sentence);
+        }
+        flush();
+      }
+    }
+
+    flush();
+    return chunks;
+  }
+
+  el('makeScripts').onclick=()=>{
+    const original=el('lawOriginal').value.trim();
+
+    if(!original){
+      alert('법률 원문을 먼저 불러와 주세요.');
+      return;
+    }
+
+    const max=Number(el('scriptLimit').value);
+    const chunks=splitText(original,max);
+    const list=el('scriptList');
+
+    list.replaceChildren();
+
+    el('scriptSummary').textContent=
+      '총 '+chunks.length+'개 원고 · '+
+      chunks.reduce((sum,x)=>sum+x.length,0)+'자';
+
+    chunks.forEach((text,i)=>{
+      const card=document.createElement('div');
+      card.className='lawEntry';
+
+      const heading=document.createElement('strong');
+      heading.textContent=
+        '낭독 원고 '+(i+1)+' / '+chunks.length;
+
+      const area=document.createElement('textarea');
+      area.value=text;
+      area.style.minHeight='150px';
+      area.readOnly=true;
+
+      const count=document.createElement('p');
+      count.className='muted';
+      count.textContent=text.length+'자';
+
+      const copy=document.createElement('button');
+      copy.className='lawAction';
+      copy.textContent='이 원고 복사';
+
+      copy.onclick=async()=>{
+        try{
+          await navigator.clipboard.writeText(text);
+          copy.textContent='복사 완료';
+        }catch(e){
+          area.focus();
+          area.select();
+          alert('선택된 원고를 직접 복사해 주세요.');
+        }
+      };
+
+      card.append(heading,count,area,copy);
+      list.appendChild(card);
+    });
+  };
+
+  el('openClova').onclick=()=>{
+    window.open(
+      'https://clovadubbing.naver.com/',
+      '_blank','noopener,noreferrer'
+    );
+  };
+
+  el('fetchLawText').addEventListener('click',()=>{
+    el('scriptList').replaceChildren();
+    el('scriptSummary').textContent='';
+  });
+})();
+</script>
+
 </body>
 </html>
