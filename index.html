@@ -2316,5 +2316,236 @@ function collectText(node,lines){
 })();
 </script>
 
+<script>
+(()=>{
+  const el=id=>document.getElementById(id);
+  const listen=el('listen');
+  const library=el('library');
+
+  if(!listen||!library||
+     el('unifiedPlayer'))return;
+
+  const original=document.createElement('div');
+  original.id='originalPlayer';
+
+  while(listen.firstChild){
+    original.appendChild(listen.firstChild);
+  }
+
+  const panel=document.createElement('div');
+  panel.id='unifiedPlayer';
+
+  panel.innerHTML=`
+    <style>
+      #unifiedPlayer .listenItem {
+        width:100%;
+        text-align:left;
+        padding:16px;
+        margin:6px 0;
+        border:1px solid var(--line);
+        border-radius:12px;
+        background:var(--card);
+        color:var(--ink);
+      }
+
+      #unifiedPlayer .listenItem.selected {
+        border:2px solid var(--ink);
+      }
+
+      #unifiedPlayer .listenItem small {
+        display:block;
+        margin-top:6px;
+        color:var(--muted);
+      }
+
+      #unifiedPlayer audio {
+        width:100%;
+      }
+
+      #unifiedPlayer summary {
+        cursor:pointer;
+        padding:12px 0;
+      }
+    </style>
+
+    <h2>나의 학습 목록</h2>
+
+    <div id="unifiedList"></div>
+
+    <p class="muted" id="unifiedStatus">
+      듣고 싶은 학습 자료를 선택하세요.
+    </p>
+
+    <div id="unifiedArea"></div>
+  `;
+
+  listen.appendChild(panel);
+
+  const area=el('unifiedArea');
+  area.appendChild(original);
+
+  const extraPlayer=el('extraPlayer');
+  const albumPlayer=el('albumPlayer');
+
+  if(extraPlayer)area.appendChild(extraPlayer);
+  if(albumPlayer)area.appendChild(albumPlayer);
+
+  let selectedButton=null;
+  let currentMode='';
+
+  function activate(mode){
+    currentMode=mode;
+
+    const players=[
+      ['original',original,el('audio')],
+      ['extra',extraPlayer,el('extraAudio')],
+      ['album',albumPlayer,el('albumAudio')]
+    ];
+
+    players.forEach(([name,section,audio])=>{
+      if(!section)return;
+
+      section.classList.toggle(
+        'hidden',name!==mode
+      );
+
+      if(name!==mode&&audio){
+        audio.pause();
+      }
+    });
+
+    el('unifiedStatus').textContent=mode
+      ?'선택한 학습 자료를 재생할 수 있습니다.'
+      :'듣고 싶은 학습 자료를 선택하세요.';
+
+    if(mode&&typeof show==='function'){
+      show('listen');
+    }
+  }
+
+  function markSelected(button){
+    el('unifiedList')
+      .querySelectorAll('.listenItem')
+      .forEach(b=>b.classList.remove('selected'));
+
+    if(button){
+      button.classList.add('selected');
+    }
+
+    selectedButton=button;
+  }
+
+  function makeItem(title,detail,action){
+    const button=document.createElement('button');
+    button.className='listenItem';
+
+    const heading=document.createElement('strong');
+    heading.textContent=title;
+
+    const sub=document.createElement('small');
+    sub.textContent=detail||'';
+
+    button.append(heading,sub);
+
+    button.onclick=()=>{
+      markSelected(button);
+      action();
+    };
+
+    el('unifiedList').appendChild(button);
+
+    return button;
+  }
+
+  function connectList(id,mode){
+    const list=el(id);
+    if(!list)return;
+
+    list.querySelectorAll('.lawEntry')
+      .forEach(card=>{
+        const title=card.querySelector('strong')
+          ?.textContent||'학습 자료';
+
+        const detail=card.querySelector('.muted')
+          ?.textContent||'';
+
+        const play=Array.from(
+          card.querySelectorAll('button')
+        ).find(b=>
+          b.textContent.includes('듣기')
+        );
+
+        if(!play)return;
+
+        makeItem(title,detail,()=>{
+          play.click();
+          activate(mode);
+        });
+      });
+  }
+
+  function rebuild(){
+    const list=el('unifiedList');
+
+    list.replaceChildren();
+
+    makeItem(
+      '민법 · 통칙 및 권리능력',
+      '제1조~제3조 · 최초 등록 음원',
+      ()=>activate('original')
+    );
+
+    connectList('extraLawList','extra');
+    connectList('albumList','album');
+  }
+
+  function bindLibrary(id,mode){
+    const list=el(id);
+    if(!list)return;
+
+    list.addEventListener('click',e=>{
+      const button=e.target.closest('button');
+
+      if(button&&
+         button.textContent.includes('듣기')){
+        activate(mode);
+      }
+    });
+
+    const observer=new MutationObserver(()=>{
+      rebuild();
+    });
+
+    observer.observe(list,{
+      childList:true,
+      subtree:true
+    });
+  }
+
+  bindLibrary('extraLawList','extra');
+  bindLibrary('albumList','album');
+
+  const initialButton=library.querySelector(
+    'button[onclick*="show"]'
+  );
+
+  if(initialButton){
+    initialButton.addEventListener('click',()=>{
+      activate('original');
+    });
+  }
+
+  ['closeExtra','closeAlbum'].forEach(id=>{
+    el(id)?.addEventListener('click',()=>{
+      activate('');
+      markSelected(null);
+    });
+  });
+
+  rebuild();
+  activate('');
+})();
+</script>
+
 </body>
 </html>
