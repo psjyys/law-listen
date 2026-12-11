@@ -516,5 +516,374 @@ restore();
 })();
 </script>
   
+<script>
+(()=>{
+  const library=document.getElementById('library');
+
+  if(document.getElementById('lawManager')) return;
+
+  const panel=document.createElement('div');
+  panel.id='lawManager';
+  panel.innerHTML=`
+    <style>
+      #lawManager input:not([type=file]),
+      #lawManager textarea {
+        width:100%;
+        padding:12px;
+        margin:6px 0 12px;
+        border:1px solid var(--line);
+        border-radius:10px;
+        background:var(--card);
+        color:var(--ink);
+        font:inherit;
+      }
+      #lawManager textarea {
+        min-height:150px;
+        line-height:1.7;
+      }
+      #lawManager label {
+        font-size:13px;
+        color:var(--muted);
+      }
+      .lawAction {
+        background:var(--ink);
+        color:var(--bg);
+        width:100%;
+        margin-top:10px;
+      }
+      .lawEntry {
+        padding:16px;
+        margin:12px 0;
+        background:var(--card);
+        border-radius:14px;
+      }
+      #extraPlayer audio {
+        width:100%;
+        margin:15px 0;
+      }
+      #extraText {
+        white-space:pre-wrap;
+        line-height:1.9;
+      }
+    </style>
+
+    <button id="openLawForm" class="lawAction">
+      ＋ 법률 및 음원 추가
+    </button>
+
+    <div id="lawForm" class="card hidden">
+      <h2>새로운 학습 자료</h2>
+
+      <label>법률명</label>
+      <input id="newLaw" list="lawNames"
+        placeholder="예: 민법">
+
+      <datalist id="lawNames">
+        <option value="민법">
+        <option value="헌법">
+        <option value="상법">
+        <option value="민사집행법">
+        <option value="부동산등기법">
+        <option value="상업등기법">
+        <option value="가족관계의 등록 등에 관한 법률">
+        <option value="공탁법">
+      </datalist>
+
+      <label>편·장·학습 제목</label>
+      <input id="newChapter"
+        placeholder="예: 제1편 총칙">
+
+      <label>조문 범위</label>
+      <input id="newRange"
+        placeholder="예: 제4조~제17조">
+
+      <label>낭독자</label>
+      <input id="newNarrator"
+        placeholder="목소리 이름">
+
+      <label>법률 원문</label>
+      <textarea id="newText"
+        placeholder="법률조문 원문을 붙여넣으세요."></textarea>
+
+      <label>MP3 음원</label>
+      <input id="newAudio"
+        type="file" accept="audio/*,.mp3">
+
+      <button id="saveNewLaw" class="lawAction">
+        학습 자료 저장
+      </button>
+
+      <button id="cancelNewLaw">취소</button>
+      <p id="lawMessage" class="muted"></p>
+    </div>
+
+    <h2>추가한 학습 자료</h2>
+    <div id="extraLawList"></div>
+
+    <div id="extraPlayer" class="card hidden">
+      <h2 id="extraTitle"></h2>
+      <p id="extraRange" class="muted"></p>
+      <audio id="extraAudio" controls
+        preload="metadata"></audio>
+
+      <label>재생 속도</label>
+      <select id="extraSpeed">
+        <option value="0.8">0.8배</option>
+        <option value="0.9">0.9배</option>
+        <option value="1" selected>1.0배</option>
+        <option value="1.2">1.2배</option>
+        <option value="1.5">1.5배</option>
+      </select>
+
+      <button id="extraRepeat">↻ 반복 듣기: 꺼짐</button>
+      <button id="closeExtra">닫기</button>
+      <article id="extraText"></article>
+    </div>
+  `;
+
+  library.appendChild(panel);
+
+  const el=id=>document.getElementById(id);
+  const player=el('extraAudio');
+  let currentId=null;
+  let currentURL=null;
+
+  const database=new Promise((resolve,reject)=>{
+    const req=indexedDB.open('LawListenLibrary',1);
+    req.onupgradeneeded=()=>{
+      if(!req.result.objectStoreNames.contains('books')){
+        req.result.createObjectStore('books',
+          {keyPath:'id'});
+      }
+    };
+    req.onsuccess=()=>resolve(req.result);
+    req.onerror=()=>reject(req.error);
+  });
+
+  async function transact(mode,action){
+    const db=await database;
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction('books',mode);
+      const req=action(tx.objectStore('books'));
+      let result;
+      req.onsuccess=()=>{result=req.result};
+      tx.oncomplete=()=>resolve(result);
+      tx.onerror=()=>reject(tx.error);
+      tx.onabort=()=>reject(tx.error);
+    });
+  }
+
+  el('openLawForm').onclick=()=>{
+    el('lawForm').classList.toggle('hidden');
+  };
+
+  el('cancelNewLaw').onclick=()=>{
+    el('lawForm').classList.add('hidden');
+  };
+
+  el('saveNewLaw').onclick=async()=>{
+    const law=el('newLaw').value.trim();
+    const chapter=el('newChapter').value.trim();
+    const file=el('newAudio').files[0];
+
+    if(!law||!chapter||!file){
+      el('lawMessage').textContent=
+        '법률명, 학습 제목, 음원을 입력해 주세요.';
+      return;
+    }
+
+    const item={
+      id:Date.now().toString(),
+      law,
+      chapter,
+      range:el('newRange').value.trim(),
+      narrator:el('newNarrator').value.trim(),
+      text:el('newText').value,
+      audio:file
+    };
+
+    const button=el('saveNewLaw');
+    button.disabled=true;
+
+    try{
+      await transact('readwrite',s=>s.put(item));
+
+      ['newLaw','newChapter','newRange',
+       'newNarrator','newText','newAudio']
+       .forEach(id=>{el(id).value=''});
+
+      el('lawMessage').textContent='';
+      el('lawForm').classList.add('hidden');
+      await renderLibrary();
+
+    }catch(e){
+      el('lawMessage').textContent=
+        '저장하지 못했습니다. 저장 공간을 확인해 주세요.';
+    }finally{
+      button.disabled=false;
+    }
+  };
+
+  async function renderLibrary(){
+    const list=el('extraLawList');
+    list.textContent='';
+
+    try{
+      const items=await transact('readonly',s=>s.getAll());
+
+      if(!items.length){
+        list.textContent='추가한 학습 자료가 없습니다.';
+        return;
+      }
+
+      items.sort((a,b)=>
+        a.law.localeCompare(b.law,'ko')||
+        a.chapter.localeCompare(b.chapter,'ko')
+      );
+
+      let previous='';
+
+      items.forEach(item=>{
+        if(previous!==item.law){
+          const title=document.createElement('h3');
+          title.textContent=item.law;
+          list.appendChild(title);
+          previous=item.law;
+        }
+
+        const row=document.createElement('div');
+        row.className='lawEntry';
+
+        const title=document.createElement('strong');
+        title.textContent=item.chapter;
+
+        const detail=document.createElement('p');
+        detail.className='muted';
+        detail.textContent=
+          [item.range,item.narrator]
+          .filter(Boolean).join(' · ');
+
+        const open=document.createElement('button');
+        open.textContent='▶ 듣기';
+        open.onclick=()=>openItem(item);
+
+        const remove=document.createElement('button');
+        remove.textContent='삭제';
+        remove.onclick=async()=>{
+          if(!confirm('이 학습 자료를 삭제할까요?'))
+            return;
+
+          try{
+            if(currentId===item.id) closePlayer();
+            await transact('readwrite',
+              s=>s.delete(item.id));
+            localStorage.removeItem(
+              'extraPosition_'+item.id);
+            await renderLibrary();
+          }catch(e){
+            alert('삭제하지 못했습니다.');
+          }
+        };
+
+        row.append(title,detail,open,remove);
+        list.appendChild(row);
+      });
+
+    }catch(e){
+      list.textContent='서재를 불러오지 못했습니다.';
+    }
+  }
+
+  function openItem(item){
+    document.getElementById('audio').pause();
+    player.pause();
+
+    if(currentURL) URL.revokeObjectURL(currentURL);
+
+    currentId=item.id;
+    currentURL=URL.createObjectURL(item.audio);
+
+    el('extraTitle').textContent=
+      item.law+' · '+item.chapter;
+
+    el('extraRange').textContent=
+      [item.range,item.narrator]
+      .filter(Boolean).join(' · ');
+
+    el('extraText').textContent=item.text;
+    el('extraPlayer').classList.remove('hidden');
+
+    player.src=currentURL;
+    player.playbackRate=
+      Number(el('extraSpeed').value);
+
+    if('mediaSession' in navigator &&
+       typeof MediaMetadata!=='undefined'){
+      navigator.mediaSession.metadata=
+        new MediaMetadata({
+          title:item.law+' · '+item.chapter,
+          artist:'법, 듣다'
+        });
+    }
+
+    el('extraPlayer').scrollIntoView({
+      behavior:'smooth'
+    });
+  }
+
+  player.addEventListener('loadedmetadata',()=>{
+    const position=Number(localStorage.getItem(
+      'extraPosition_'+currentId)||0);
+
+    if(position>0&&position<player.duration){
+      player.currentTime=position;
+    }
+  });
+
+  player.addEventListener('timeupdate',()=>{
+    if(currentId&&Number.isFinite(player.currentTime)){
+      localStorage.setItem(
+        'extraPosition_'+currentId,
+        player.currentTime
+      );
+    }
+  });
+
+  player.addEventListener('play',()=>{
+    document.getElementById('audio').pause();
+  });
+
+  document.getElementById('audio')
+    .addEventListener('play',()=>player.pause());
+
+  el('extraSpeed').onchange=()=>{
+    player.playbackRate=
+      Number(el('extraSpeed').value);
+  };
+
+  el('extraRepeat').onclick=()=>{
+    player.loop=!player.loop;
+    el('extraRepeat').textContent=
+      '↻ 반복 듣기: '+(player.loop?'켜짐':'꺼짐');
+  };
+
+  function closePlayer(){
+    player.pause();
+    currentId=null;
+    player.removeAttribute('src');
+    player.load();
+
+    if(currentURL) URL.revokeObjectURL(currentURL);
+    currentURL=null;
+
+    el('extraPlayer').classList.add('hidden');
+  }
+
+  el('closeExtra').onclick=closePlayer;
+
+  renderLibrary();
+})();
+</script>
+
 </body>
 </html>
